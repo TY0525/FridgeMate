@@ -11,7 +11,7 @@ h1 { font-size: clamp(24px, 6vw, 38px); margin: 0; }
 h1 span { font-family: "Comic Sans MS", cursive; color: #397aa3; }
 p { margin: 6px 0 18px; }
 
-button, input, textarea, select {
+button, input, textarea, select, .file-btn {
   font: inherit;
   color: inherit;
   border: 2px solid #42596c;
@@ -19,14 +19,17 @@ button, input, textarea, select {
   background: #fff;
   padding: 9px 16px;
 }
-button {
+button, .file-btn {
   font-weight: bold;
   cursor: pointer;
   box-shadow: 0 3px #42596c;
   transition: .15s;
   margin: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
-button:hover { transform: translateY(-2px); background: #eef9ff; }
+button:hover, .file-btn:hover { transform: translateY(-2px); background: #eef9ff; }
 button:disabled { opacity: .6; cursor: not-allowed; }
 
 #enter, #save, #add, .btn-ok { background: #ffdf83; }
@@ -40,17 +43,25 @@ label { display: block; text-align: left; }
 .checkbox-row { display: flex; align-items: center; gap: 8px; font-size: 14px; }
 .checkbox-row input { width: auto; margin: 0; }
 
-.avatar-picker { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 4px 0 14px; }
-.avatar-option {
-  width: 40px; height: 40px; padding: 0; margin: 0; border-radius: 999px; font-size: 20px;
-  box-shadow: 0 2px #42596c; background: #fff;
+/* 頭像上傳與徽章 */
+.avatar-upload {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin: 4px 0 14px;
 }
-.avatar-option.selected { background: #ffdf83; outline: 3px solid #397aa3; }
+.avatar-upload-controls { display: flex; flex-wrap: wrap; gap: 6px; }
+.file-btn { padding: 7px 12px; font-size: 13px; margin: 0; box-shadow: 0 2px #42596c; }
+.btn-mini { padding: 7px 10px; font-size: 13px; margin: 0; box-shadow: 0 2px #42596c; }
 .avatar-badge {
   display: inline-flex; align-items: center; justify-content: center;
   width: 30px; height: 30px; border-radius: 999px; background: #fff; border: 2px solid #42596c;
-  font-size: 16px; flex: none;
+  font-size: 16px; flex: none; overflow: hidden;
 }
+.avatar-badge.avatar-lg { width: 58px; height: 58px; font-size: 28px; }
+.avatar-badge img { width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+.author-line { display: inline-flex; align-items: center; gap: 8px; margin: 0 0 12px; font-weight: bold; }
 
 .summary-bar {
   display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px;
@@ -129,28 +140,16 @@ dialog::backdrop { background: #26384966; }
 
 .magnet-layer { position: absolute; inset: 0; pointer-events: none; z-index: 4; }
 .magnet-item {
-  position: absolute;
-  pointer-events: auto;
-  transform: translate(-50%, -50%);
-  width: 42px;
-  height: 42px;
-  border-radius: 999px;
-  border: 2px solid #40586b;
-  background: #fffdf6;
-  box-shadow: 2px 4px #40586b44;
-  display: grid;
-  place-items: center;
-  font-size: 20px;
-  cursor: grab;
-  user-select: none;
-  touch-action: none;
-  padding: 0;
-  margin: 0;
+  position: absolute; pointer-events: auto; transform: translate(-50%, -50%);
+  width: 42px; height: 42px; border-radius: 999px; border: 2px solid #40586b;
+  background: #fffdf6; box-shadow: 2px 4px #40586b44; display: grid; place-items: center;
+  font-size: 20px; cursor: grab; user-select: none; touch-action: none; padding: 0; margin: 0;
 }
 .magnet-item.dragging { cursor: grabbing; z-index: 35; }
 
 .note-modal-card, .ask-modal-card { border-radius: 14px; padding: 14px; background: #fff3ab; }
 .ask-modal-card { background: #fffef9; }
+.ask-head { display: flex; align-items: flex-start; gap: 10px; text-align: left; }
 .note-modal-card.pink { background: #ffd6df; }
 .note-modal-card.green { background: #daf4c9; }
 .note-modal-card.blue { background: #e0f2ff; }

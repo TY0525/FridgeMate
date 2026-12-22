@@ -1,6 +1,6 @@
 ﻿function el(id) { return document.getElementById(id); }
 
-const AVATARS = ["🐶", "🐱", "🐻", "🦊", "🐸", "🐧", "🍓", "🥛"];
+const DEFAULT_AVATAR = "🙂";
 const MAGNET_EMOJIS = ["🧲", "⭐", "🍓", "🥛", "🍀", "💛", "🧸", "🍡"];
 const CATEGORY_LABELS = {
     dairy: "🥛 乳製品/飲料",
@@ -11,7 +11,7 @@ const CATEGORY_LABELS = {
 };
 
 let userName = localStorage.getItem("fridgeName") || "";
-let userAvatar = localStorage.getItem("fridgeAvatar") || AVATARS[0];
+let userAvatar = localStorage.getItem("fridgeAvatar") || DEFAULT_AVATAR;
 let uid = "";
 let opened = false;
 let foods = {};
@@ -35,12 +35,80 @@ let notifiedRequestIds = new Set();
 
 el("status").textContent = "正在準備冰箱…";
 
-function isFoodOwner(food) {
-    return Boolean(uid && food.ownerUid && food.ownerUid === uid);
+function isImageAvatar(val) {
+    return typeof val === "string" && (val.startsWith("data:image/") || val.startsWith("https://") || val.startsWith("http://"));
 }
-function isNoteOwner(note) {
-    return Boolean(uid && note.uid && note.uid === uid);
+
+function renderAvatarInto(target, avatarVal) {
+    target.textContent = "";
+    const val = avatarVal || DEFAULT_AVATAR;
+    if (isImageAvatar(val)) {
+        const img = document.createElement("img");
+        img.src = val;
+        img.alt = "頭像";
+        target.appendChild(img);
+    } else {
+        target.textContent = val;
+    }
 }
+
+function setAuthorLine(container, prefix, name, avatarVal) {
+    container.textContent = "";
+    const badge = document.createElement("span");
+    badge.className = "avatar-badge";
+    renderAvatarInto(badge, avatarVal);
+    const txt = document.createElement("span");
+    txt.textContent = prefix + name;
+    container.append(badge, txt);
+}
+
+function compressAvatarFile(file) {
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+            const img = new Image();
+            img.onload = () => {
+                const size = 128;
+                const canvas = document.createElement("canvas");
+                canvas.width = size;
+                canvas.height = size;
+                const ctx = canvas.getContext("2d");
+                const side = Math.min(img.width, img.height);
+                const sx = (img.width - side) / 2;
+                const sy = (img.height - side) / 2;
+                ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
+                resolve(canvas.toDataURL("image/jpeg", 0.72));
+            };
+            img.onerror = reject;
+            img.src = reader.result;
+        };
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+    });
+}
+
+el("avatarFile").onchange = async e => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith("image/")) return alert("請選擇圖片檔案");
+    try {
+        userAvatar = await compressAvatarFile(file);
+        renderAvatarInto(el("loginAvatarPreview"), userAvatar);
+    } catch {
+        alert("圖片處理失敗，請換一張圖片。");
+    }
+};
+
+el("clearAvatar").onclick = () => {
+    userAvatar = DEFAULT_AVATAR;
+    el("avatarFile").value = "";
+    renderAvatarInto(el("loginAvatarPreview"), userAvatar);
+};
+
+renderAvatarInto(el("loginAvatarPreview"), userAvatar);
+
+function isFoodOwner(food) { return Boolean(uid && food.ownerUid && food.ownerUid === uid); }
+function isNoteOwner(note) { return Boolean(uid && note.uid && note.uid === uid); }
 function isUserOnline(targetUid) {
     if (!targetUid) return false;
     if (uid === "preview") return true;
@@ -48,26 +116,12 @@ function isUserOnline(targetUid) {
     return Boolean(p && p.online && Date.now() - (p.lastSeen || 0) < 45000);
 }
 
-function renderAvatarPicker() {
-    const box = el("loginAvatars");
-    box.textContent = "";
-    AVATARS.forEach(emo => {
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "avatar-option" + (emo === userAvatar ? " selected" : "");
-        btn.textContent = emo;
-        btn.onclick = () => { userAvatar = emo; renderAvatarPicker(); };
-        box.appendChild(btn);
-    });
-}
-renderAvatarPicker();
-
 function showBoard() {
     el("login").hidden = true;
     el("notes").hidden = false;
     el("magnetLayer").hidden = false;
     el("rename").hidden = false;
-    el("rename").textContent = `${userAvatar} ${userName} · 修改設定`;
+    el("rename").textContent = `${userName} · 修改設定`;
     el("actions").hidden = false;
     el("summaryBar").hidden = false;
     ensureDefaultMagnets();
@@ -116,14 +170,14 @@ el("rename").onclick = function() {
     el("inside").hidden = el("notes").hidden = el("magnetLayer").hidden = el("actions").hidden = el("rename").hidden = el("summaryBar").hidden = true;
     el("outside").hidden = el("login").hidden = el("back").hidden = false;
     el("nickname").value = userName;
-    renderAvatarPicker();
+    el("avatarFile").value = "";
+    renderAvatarInto(el("loginAvatarPreview"), userAvatar);
     el("nickname").focus();
 };
 
 el("back").onclick = showBoard;
 el("toggle").onclick = () => { opened = !opened; switchView(); };
 
-// 無限貼磁鐵
 el("addMagnet").onclick = async () => {
     const emoji = MAGNET_EMOJIS[Math.floor(Math.random() * MAGNET_EMOJIS.length)];
     const data = { emoji, xPct: 12 + Math.random() * 76, yPct: 8 + Math.random() * 78 };
@@ -173,7 +227,7 @@ function openFoodEditor(key = null) {
         el("heading").textContent = "新增食物";
         el("save").textContent = "確認新增";
     }
-    el("author").textContent = `${userAvatar} 購買者：${userName}`;
+    setAuthorLine(el("author"), "購買者：", userName, userAvatar);
     el("popup").showModal();
 }
 
@@ -199,7 +253,7 @@ function openNoteEditor(key = null) {
         el("heading").textContent = "新增留言";
         el("save").textContent = "發布";
     }
-    el("author").textContent = `${userAvatar} 留言者：${userName}`;
+    setAuthorLine(el("author"), "留言者：", userName, userAvatar);
     el("popup").showModal();
 }
 
@@ -213,14 +267,13 @@ el("editor").onsubmit = async function(event) {
         if (editorMode === "edit-food" && editingKey) {
             const orig = foods[editingKey];
             if (!orig || !isFoodOwner(orig)) throw new Error("NOT_OWNER");
-            const patch = {
+            await database.updateFood(editingKey, {
                 name: el("food").value.trim(),
                 count: Number(el("qty").value),
                 date: el("expiry").value,
                 category: el("category").value,
                 shareable: el("shareable").checked
-            };
-            await database.updateFood(editingKey, patch);
+            });
         } else if (editorMode === "edit-note" && editingKey) {
             const orig = messages[editingKey];
             if (!orig || !isNoteOwner(orig)) throw new Error("NOT_OWNER");
@@ -293,7 +346,7 @@ function drawNotes() {
         topRow.className = "sticky-top";
         const av = document.createElement("span");
         av.className = "avatar-badge";
-        av.textContent = note.avatar || "🙂";
+        renderAvatarInto(av, note.avatar);
         const au = document.createElement("span");
         au.className = "sticky-author";
         au.textContent = note.author;
@@ -387,7 +440,7 @@ function openNoteModal(key) {
     if (!note) return;
     activeNoteKey = key;
     el("noteModalCard").className = "note-modal-card " + (note.color || "yellow");
-    el("noteModalAvatar").textContent = note.avatar || "🙂";
+    renderAvatarInto(el("noteModalAvatar"), note.avatar);
     el("noteModalAuthor").textContent = note.author;
     const d = new Date(note.time || Date.now());
     el("noteModalTime").textContent = `${d.getMonth() + 1}/${d.getDate()} ${d.toTimeString().slice(0, 5)}`;
@@ -415,7 +468,8 @@ function handleRequestsUpdate() {
             for (const [reqId, req] of Object.entries(foodRequests || {})) {
                 if (req.status === "pending") {
                     pendingAsk = { foodKey, reqId, req };
-                    el("askModalText").textContent = `${req.requesterAvatar || "🙂"} ${req.requesterName} 詢問是否可以吃你的「${food.name}」（剩餘 ${food.count} 份）。若同意，食物編輯權限將轉移給對方。`;
+                    renderAvatarInto(el("askModalAvatar"), req.requesterAvatar);
+                    el("askModalText").textContent = `${req.requesterName} 詢問是否可以吃你的「${food.name}」（剩餘 ${food.count} 份）。若同意，食物編輯權限將轉移給對方。`;
                     el("askModal").showModal();
                     return;
                 }
@@ -471,7 +525,7 @@ function drawFoods() {
     cleanupList.textContent = "";
     const urgent = entries.filter(f => f.days <= 3).sort((a, b) => a.days - b.days);
     if (!urgent.length) append(cleanupList, "li", "目前沒有即期或已過期食物，冰箱很健康！");
-    else urgent.forEach(f => append(cleanupList, "li", `${f.avatar || "🙂"} ${f.name}（${f.buyer} · ${f.days < 0 ? `已過期 ${Math.abs(f.days)} 天` : f.days === 0 ? "今天到期" : `剩 ${f.days} 天`}）`));
+    else urgent.forEach(f => append(cleanupList, "li", `${f.name}（${f.buyer} · ${f.days < 0 ? `已過期 ${Math.abs(f.days)} 天` : f.days === 0 ? "今天到期" : `剩 ${f.days} 天`}）`));
 
     let filtered = entries.filter(f => {
         if (activeFilter === "soon" && !(f.days > 0 && f.days <= 3)) return false;
@@ -497,7 +551,7 @@ function drawFoods() {
         main.className = "food-main";
         const av = document.createElement("span");
         av.className = "avatar-badge";
-        av.textContent = f.avatar || "🙂";
+        renderAvatarInto(av, f.avatar);
         main.appendChild(av);
 
         const info = document.createElement("div");
@@ -532,8 +586,7 @@ function drawFoods() {
         const actions = document.createElement("div");
         actions.className = "food-actions";
 
-        const owner = isFoodOwner(f);
-        if (owner) {
+        if (isFoodOwner(f)) {
             const minusBtn = document.createElement("button");
             minusBtn.textContent = "－1";
             minusBtn.onclick = () => {

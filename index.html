@@ -27,7 +27,16 @@
       <form id="login">
         <h2>請輸入你的名字</h2>
         <input id="nickname" type="text" maxlength="16" placeholder="輸入名字" required autofocus>
-        <div class="avatar-picker" id="loginAvatars" aria-label="選擇頭像"></div>
+        <div class="avatar-upload">
+          <span id="loginAvatarPreview" class="avatar-badge avatar-lg"></span>
+          <div class="avatar-upload-controls">
+            <label class="file-btn">
+              上傳頭像圖片
+              <input id="avatarFile" type="file" accept="image/*" hidden>
+            </label>
+            <button id="clearAvatar" type="button" class="btn-mini">重設預設</button>
+          </div>
+        </div>
         <button id="enter">進入冰箱</button>
         <button type="button" id="back" hidden>取消</button>
       </form>
@@ -74,7 +83,7 @@
 <dialog id="popup">
   <form id="editor">
     <h2 id="heading"></h2>
-    <p id="author"></p>
+    <div id="author" class="author-line"></div>
     <div id="messageFields">
       <label>留言內容<textarea id="message" maxlength="160" rows="4" required></textarea></label>
       <label>便利貼顏色<select id="color">
@@ -131,7 +140,10 @@
 <dialog id="askModal">
   <div class="ask-modal-card">
     <h3>🍽️ 室友詢問是否可以吃</h3>
-    <p id="askModalText"></p>
+    <div class="ask-head">
+      <span id="askModalAvatar" class="avatar-badge"></span>
+      <p id="askModalText"></p>
+    </div>
     <div class="note-modal-actions">
       <button id="askApprove" type="button" class="btn-ok">同意並轉移權限</button>
       <button id="askReject" type="button" class="btn-no">不同意</button>
