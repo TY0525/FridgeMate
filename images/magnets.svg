@@ -1,0 +1,15 @@
+﻿<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 110">
+<g stroke="#37495a" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">
+<g transform="rotate(-13 50 54)">
+<path fill="white" d="M20 38L34 18V9H74V18L87 38V96H20Z"/>
+<path fill="#85bdea" d="M20 38H65L74 18L87 38V96H65V38M34 18H74V9H34Z"/>
+<path fill="#85bdea" d="M20 76Q30 68 42 76T65 76V96H20Z"/>
+<text x="24" y="60" font-family="sans-serif" font-weight="bold" font-size="15" stroke="none" fill="#36495a">MILK</text></g>
+<path d="M151 48v7m58-7v7m-38 4q9 15 18 0" stroke-width="6" fill="none"/>
+<path d="M132 65h13m70 0h13" stroke-width="9" stroke="#ffabab"/>
+<g transform="rotate(16 305 55)">
+<path fill="#ff7976" d="M305 32C247 10 265 83 300 97C320 105 373 15 305 32Z"/>
+<path fill="#93cf8f" d="M300 26Q272 3 276 23L291 32L283 45L304 38L323 46L319 32Q352 10 313 22Q303 -7 300 26Z"/>
+<path stroke="#fff3af" stroke-width="4" d="M284 54v3m20-4v3m20-2v3m-29 12v3m17-2v3"/></g>
+<path fill="#ffdc74" d="M114 17l4 10 10 4-10 4-4 10-4-10-10-4 10-4Z M245 75l3 8 8 3-8 3-3 8-3-8-8-3 8-3Z"/>
+</g></svg>

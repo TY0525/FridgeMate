@@ -1,0 +1,131 @@
+﻿<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>公共冰箱 Fridge Mate</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<button id="rename" hidden>修改名字</button>
+<h1>公共冰箱 <span>Fridge Mate</span></h1>
+<p>記錄冰箱裡的食物，也留下想對室友說的話！</p>
+
+<!-- 狀態摘要與統計小卡 -->
+<section id="summaryBar" class="summary-bar" hidden aria-label="冰箱狀態摘要">
+  <button type="button" class="chip active" data-filter="all">全部 <strong id="statTotal">0</strong></button>
+  <button type="button" class="chip warn" data-filter="soon">快過期 <strong id="statSoon">0</strong></button>
+  <button type="button" class="chip danger" data-filter="late">已過期 <strong id="statLate">0</strong></button>
+  <button type="button" class="chip share" data-filter="share">自由取用 <strong id="statShare">0</strong></button>
+  <button type="button" class="chip mine" data-filter="mine">我的食物 <strong id="statMine">0</strong></button>
+  <span class="stat-note" id="statCleared">本機已消耗 0 份</span>
+</section>
+
+<!-- 冰箱外部 / 內部 -->
+<main id="fridgeStage">
+  <div id="outside" class="door-panel">
+    <div class="door top"><img src="images/magnets.svg" alt=""></div>
+    <div class="door bottom">
+      <form id="login">
+        <h2>請輸入你的名字</h2>
+        <input id="nickname" type="text" maxlength="16" placeholder="輸入名字" required autofocus>
+        <button id="enter">進入冰箱</button>
+        <button type="button" id="back" hidden>取消</button>
+      </form>
+      <div id="notes" hidden></div>
+    </div>
+  </div>
+
+  <div id="inside" class="inside-panel" hidden>
+    <div class="toolbar">
+      <input id="searchFood" type="search" placeholder="搜尋食物或購買者…">
+      <select id="categoryFilter" aria-label="分類篩選">
+        <option value="all">全部分類</option>
+        <option value="dairy">🥛 乳製品/飲料</option>
+        <option value="veggie">🥬 蔬果</option>
+        <option value="meal">🍱 熟食/便當</option>
+        <option value="dessert">🍮 點心/冷凍</option>
+        <option value="other">📦 其他</option>
+      </select>
+      <select id="sortFood" aria-label="排序方式">
+        <option value="expiry">依到期日（最急優先）</option>
+        <option value="qty">依剩餘數量</option>
+        <option value="name">依名稱筆畫</option>
+      </select>
+    </div>
+
+    <div class="zones">
+      <section class="zone" data-zone="fridge">
+        <header>🧊 冷藏室 <span class="count" id="countFridge">0</span></header>
+        <div class="zone-list" id="zone-fridge"></div>
+      </section>
+      <section class="zone" data-zone="freezer">
+        <header>❄️ 冷凍庫 <span class="count" id="countFreezer">0</span></header>
+        <div class="zone-list" id="zone-freezer"></div>
+      </section>
+      <section class="zone" data-zone="produce">
+        <header>🥗 蔬果室 <span class="count" id="countProduce">0</span></header>
+        <div class="zone-list" id="zone-produce"></div>
+      </section>
+    </div>
+
+    <details class="cleanup-box">
+      <summary>🧹 清冰箱清單（即期／已過期提醒）</summary>
+      <ul id="cleanupList"></ul>
+    </details>
+  </div>
+</main>
+
+<div id="actions" hidden>
+  <button id="add">＋ 新增留言</button>
+  <button id="toggle">打開冰箱</button>
+</div>
+<p id="status"></p>
+
+<!-- 共用新增表單 -->
+<dialog id="popup">
+  <form id="editor">
+    <h2 id="heading"></h2>
+    <p id="author"></p>
+    <div id="messageFields">
+      <label>留言內容<textarea id="message" maxlength="160" rows="4" required></textarea></label>
+      <label>便利貼顏色<select id="color">
+        <option value="yellow">淡黃色</option>
+        <option value="pink">淡粉色</option>
+        <option value="green">淡綠色</option>
+        <option value="blue">淡藍色</option>
+      </select></label>
+    </div>
+    <div id="foodFields">
+      <label>食物名稱<input type="text" id="food" maxlength="32" required></label>
+      <div class="row-2">
+        <label>食物數量<input type="number" id="qty" min="1" max="999999" step="1" value="1" required></label>
+        <label>有效期限<input type="date" id="expiry" max="9999-12-31" required></label>
+      </div>
+      <div class="row-2">
+        <label>存放分區<select id="zone">
+          <option value="fridge">🧊 冷藏室</option>
+          <option value="freezer">❄️ 冷凍庫</option>
+          <option value="produce">🥗 蔬果室</option>
+        </select></label>
+        <label>食物分類<select id="category">
+          <option value="dairy">🥛 乳製品/飲料</option>
+          <option value="veggie">🥬 蔬果</option>
+          <option value="meal">🍱 熟食/便當</option>
+          <option value="dessert">🍮 點心/冷凍</option>
+          <option value="other">📦 其他</option>
+        </select></label>
+      </div>
+      <label class="checkbox-row">
+        <input type="checkbox" id="shareable"> 標記為「自由取用／即期出清」（室友可直接拿）
+      </label>
+    </div>
+    <button id="save">發布</button>
+    <button id="cancel" type="button">取消</button>
+  </form>
+</dialog>
+
+<script src="script.js"></script>
+<script type="module" src="firebase.js"></script>
+</body>
+</html>
