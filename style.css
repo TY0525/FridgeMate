@@ -128,18 +128,24 @@ dialog::backdrop { background: #26384966; }
 .empty-notes { position: relative; top: 42%; transform: translateY(-50%); color: #2f5b77; font-weight: bold; pointer-events: none; }
 
 .magnet-layer { position: absolute; inset: 0; pointer-events: none; z-index: 4; }
-.magnet-wrap {
-  position: absolute; pointer-events: auto; transform: translate(-50%, -50%);
-  display: inline-flex; align-items: center; gap: 2px;
-}
 .magnet-item {
-  width: 42px; height: 42px; border-radius: 999px; border: 2px solid #40586b;
-  background: #fffdf6; box-shadow: 2px 4px #40586b44; display: grid; place-items: center;
-  font-size: 20px; cursor: grab; user-select: none; touch-action: none; padding: 0; margin: 0;
-}
-.magnet-remove {
-  width: 20px; height: 20px; border-radius: 999px; padding: 0; margin: 0;
-  font-size: 11px; line-height: 1; background: #fee2e2; box-shadow: none;
+  position: absolute;
+  pointer-events: auto;
+  transform: translate(-50%, -50%);
+  width: 42px;
+  height: 42px;
+  border-radius: 999px;
+  border: 2px solid #40586b;
+  background: #fffdf6;
+  box-shadow: 2px 4px #40586b44;
+  display: grid;
+  place-items: center;
+  font-size: 20px;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+  padding: 0;
+  margin: 0;
 }
 .magnet-item.dragging { cursor: grabbing; z-index: 35; }
 

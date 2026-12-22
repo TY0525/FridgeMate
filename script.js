@@ -319,47 +319,41 @@ function drawMagnets() {
     const layer = el("magnetLayer");
     layer.textContent = "";
     Object.entries(magnets).forEach(([key, m]) => {
-        const wrap = document.createElement("div");
-        wrap.className = "magnet-wrap";
-        wrap.style.left = (m.xPct ?? 50) + "%";
-        wrap.style.top = (m.yPct ?? 12) + "%";
-
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className = "magnet-item";
         btn.textContent = m.emoji || "🧲";
+        btn.style.left = (m.xPct ?? 50) + "%";
+        btn.style.top = (m.yPct ?? 12) + "%";
 
-        const rm = document.createElement("button");
-        rm.type = "button";
-        rm.className = "magnet-remove";
-        rm.title = "拿掉磁鐵";
-        rm.textContent = "×";
-        rm.onclick = e => {
-            e.stopPropagation();
-            if (database?.removeMagnet) database.removeMagnet(key).catch(showError);
-            else {
-                delete magnets[key];
+        attachDoorDrag(
+            btn,
+            0,
+            (nx, ny) => {
+                magnets[key].xPct = nx;
+                magnets[key].yPct = ny;
                 localStorage.setItem("fridgeMagnets", JSON.stringify(magnets));
-                drawMagnets();
+                if (database?.moveMagnet) database.moveMagnet(key, nx, ny).catch(() => {});
+            },
+            () => {
+                if (confirm(`要拿掉這顆「${m.emoji || "🧲"}」磁鐵嗎？`)) {
+                    if (database?.removeMagnet) database.removeMagnet(key).catch(showError);
+                    else {
+                        delete magnets[key];
+                        localStorage.setItem("fridgeMagnets", JSON.stringify(magnets));
+                        drawMagnets();
+                    }
+                }
             }
-        };
+        );
 
-        attachDoorDrag(wrap, 0, (nx, ny) => {
-            magnets[key].xPct = nx;
-            magnets[key].yPct = ny;
-            localStorage.setItem("fridgeMagnets", JSON.stringify(magnets));
-            if (database?.moveMagnet) database.moveMagnet(key, nx, ny).catch(() => {});
-        }, null);
-
-        wrap.append(btn, rm);
-        layer.appendChild(wrap);
+        layer.appendChild(btn);
     });
 }
 
 function attachDoorDrag(elem, rot, onDrop, onClick) {
     let moved = false, startX = 0, startY = 0;
     elem.onpointerdown = e => {
-        if (e.target.classList.contains("magnet-remove")) return;
         moved = false;
         startX = e.clientX;
         startY = e.clientY;
@@ -412,10 +406,8 @@ el("noteModalDelete").onclick = async () => {
     catch (error) { showError(error); }
 };
 
-// 監聽「我可以吃嗎？」請求與回覆
 function handleRequestsUpdate() {
     if (!uid) return;
-    // 1. 食物主人收到待審核彈窗
     if (!el("askModal").open) {
         for (const [foodKey, foodRequests] of Object.entries(requests)) {
             const food = foods[foodKey];
@@ -430,7 +422,6 @@ function handleRequestsUpdate() {
             }
         }
     }
-    // 2. 提問者收到結果提醒
     for (const [foodKey, foodRequests] of Object.entries(requests)) {
         for (const [reqId, req] of Object.entries(foodRequests || {})) {
             if (req.requesterUid !== uid) continue;
