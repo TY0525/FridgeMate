@@ -43,17 +43,38 @@ label { display: block; text-align: left; }
 .checkbox-row { display: flex; align-items: center; gap: 8px; font-size: 14px; }
 .checkbox-row input { width: auto; margin: 0; }
 
-/* 頭像上傳與徽章 */
+/* 頭像上傳、預設多挑一與徽章 */
 .avatar-upload {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 12px;
-  margin: 4px 0 14px;
+  margin: 4px 0 8px;
 }
 .avatar-upload-controls { display: flex; flex-wrap: wrap; gap: 6px; }
 .file-btn { padding: 7px 12px; font-size: 13px; margin: 0; box-shadow: 0 2px #42596c; }
 .btn-mini { padding: 7px 10px; font-size: 13px; margin: 0; box-shadow: 0 2px #42596c; }
+.avatar-presets {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin: 0 0 14px;
+}
+.preset-btn {
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  margin: 0;
+  border-radius: 999px;
+  font-size: 19px;
+  box-shadow: 0 2px #42596c;
+  background: #fff;
+}
+.preset-btn.selected {
+  background: #ffdf83;
+  outline: 3px solid #397aa3;
+}
 .avatar-badge {
   display: inline-flex; align-items: center; justify-content: center;
   width: 30px; height: 30px; border-radius: 999px; background: #fff; border: 2px solid #42596c;
@@ -114,6 +135,11 @@ img { width: 100%; display: block; pointer-events: none; }
   background: #ffe599e6; transform: rotate(-4deg);
 }
 dialog::backdrop { background: #26384966; }
+dialog[open] { animation: popIn .22s cubic-bezier(.22, .9, .36, 1); }
+@keyframes popIn {
+  from { opacity: 0; transform: translateY(8px) scale(.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
 #status { font-size: 14px; color: #596777; margin-top: 16px; }
 
 #notes { position: absolute; inset: 0; border-radius: 28px; overflow: hidden; z-index: 2; }
@@ -138,14 +164,20 @@ dialog::backdrop { background: #26384966; }
 }
 .empty-notes { position: relative; top: 42%; transform: translateY(-50%); color: #2f5b77; font-weight: bold; pointer-events: none; }
 
+/* 磁鐵：明確停用 hover 動畫 */
 .magnet-layer { position: absolute; inset: 0; pointer-events: none; z-index: 4; }
 .magnet-item {
   position: absolute; pointer-events: auto; transform: translate(-50%, -50%);
   width: 42px; height: 42px; border-radius: 999px; border: 2px solid #40586b;
   background: #fffdf6; box-shadow: 2px 4px #40586b44; display: grid; place-items: center;
   font-size: 20px; cursor: grab; user-select: none; touch-action: none; padding: 0; margin: 0;
+  transition: none;
 }
-.magnet-item.dragging { cursor: grabbing; z-index: 35; }
+.magnet-item:hover { transform: translate(-50%, -50%); background: #fffdf6; }
+.magnet-item.dragging { cursor: grabbing; z-index: 35; transform: translate(-50%, -50%); }
+
+.magnet-modal-card { border-radius: 14px; padding: 10px; text-align: center; }
+.magnet-modal-icon { font-size: 46px; line-height: 1.2; margin-bottom: 6px; }
 
 .note-modal-card, .ask-modal-card { border-radius: 14px; padding: 14px; background: #fff3ab; }
 .ask-modal-card { background: #fffef9; }
@@ -156,18 +188,37 @@ dialog::backdrop { background: #26384966; }
 .note-modal-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
 .note-modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
 
+/* 冰箱內部：選項與卡片動畫 */
 #inside {
   border-radius: 28px; padding: 16px; min-height: 520px; max-height: 660px; overflow: auto;
   background: #f8fcff; box-shadow: inset 0 0 0 13px #addcf6; text-align: left;
+  animation: insideReveal .28s ease;
+}
+@keyframes insideReveal {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 .toolbar { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 8px; margin-bottom: 14px; }
-.toolbar input, .toolbar select { margin: 0; padding: 8px 10px; font-size: 14px; }
+.toolbar input, .toolbar select {
+  margin: 0; padding: 8px 10px; font-size: 14px;
+  transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease;
+}
+.toolbar input:focus, .toolbar select:focus {
+  outline: none; border-color: #397aa3; box-shadow: 0 0 0 3px rgba(57, 122, 163, .18); transform: translateY(-1px);
+}
 
 .food-list { display: grid; gap: 10px; }
 .food-card {
   display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px;
   padding: 11px 13px; border-radius: 14px; border: 1.5px solid #cbd5e1; border-left: 7px solid #16a34a;
   background: #fff;
+  transition: transform .2s ease, box-shadow .2s ease;
+  animation: cardEnter .24s ease both;
+}
+.food-card:hover { transform: translateY(-3px); box-shadow: 0 6px 14px rgba(64, 88, 107, .14); }
+@keyframes cardEnter {
+  from { opacity: 0; transform: translateY(6px) scale(.99); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
 }
 .food-card.soon { border-left-color: #d97706; background: #fffbeb; }
 .food-card.late { border-left-color: #dc2626; background: #fef2f2; }
@@ -179,11 +230,14 @@ dialog::backdrop { background: #26384966; }
 .badge.soon { background: #fde68a; color: #92400e; }
 .badge.late { background: #fecaca; color: #991b1b; }
 .food-actions { display: flex; align-items: center; flex-wrap: wrap; }
+.food-actions button:active { transform: scale(.94); }
 
 .cleanup-box {
   margin-top: 14px; background: #fff9ec; border: 1.5px dashed #c89d54;
   border-radius: 12px; padding: 8px 12px; font-size: 14px;
+  transition: background-color .2s ease;
 }
+.cleanup-box[open] { background: #fff4dc; }
 .cleanup-box ul { margin: 6px 0 0 18px; padding: 0; }
 
 @media (max-width: 850px) { body:has(#rename:not([hidden])) { padding-top: 70px; } }

@@ -1,6 +1,7 @@
 ﻿function el(id) { return document.getElementById(id); }
 
-const DEFAULT_AVATAR = "🙂";
+const PRESET_AVATARS = ["🙂", "🐶", "🐱", "🐻", "🦊", "🐸", "🐧", "🍓"];
+const DEFAULT_AVATAR = PRESET_AVATARS[0];
 const MAGNET_EMOJIS = ["🧲", "⭐", "🍓", "🥛", "🍀", "💛", "🧸", "🍡"];
 const CATEGORY_LABELS = {
     dairy: "🥛 乳製品/飲料",
@@ -30,6 +31,7 @@ let clearedCount = Number(localStorage.getItem("fridgeCleared") || 0);
 let editorMode = "create"; // create | edit-food | edit-note
 let editingKey = null;
 let activeNoteKey = null;
+let pendingMagnetKey = null;
 let pendingAsk = null;
 let notifiedRequestIds = new Set();
 
@@ -50,6 +52,24 @@ function renderAvatarInto(target, avatarVal) {
     } else {
         target.textContent = val;
     }
+}
+
+function renderPresetAvatars() {
+    const box = el("presetAvatars");
+    box.textContent = "";
+    PRESET_AVATARS.forEach(emo => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "preset-btn" + (!isImageAvatar(userAvatar) && userAvatar === emo ? " selected" : "");
+        btn.textContent = emo;
+        btn.onclick = () => {
+            userAvatar = emo;
+            el("avatarFile").value = "";
+            renderAvatarInto(el("loginAvatarPreview"), userAvatar);
+            renderPresetAvatars();
+        };
+        box.appendChild(btn);
+    });
 }
 
 function setAuthorLine(container, prefix, name, avatarVal) {
@@ -94,6 +114,7 @@ el("avatarFile").onchange = async e => {
     try {
         userAvatar = await compressAvatarFile(file);
         renderAvatarInto(el("loginAvatarPreview"), userAvatar);
+        renderPresetAvatars();
     } catch {
         alert("圖片處理失敗，請換一張圖片。");
     }
@@ -103,9 +124,11 @@ el("clearAvatar").onclick = () => {
     userAvatar = DEFAULT_AVATAR;
     el("avatarFile").value = "";
     renderAvatarInto(el("loginAvatarPreview"), userAvatar);
+    renderPresetAvatars();
 };
 
 renderAvatarInto(el("loginAvatarPreview"), userAvatar);
+renderPresetAvatars();
 
 function isFoodOwner(food) { return Boolean(uid && food.ownerUid && food.ownerUid === uid); }
 function isNoteOwner(note) { return Boolean(uid && note.uid && note.uid === uid); }
@@ -172,6 +195,7 @@ el("rename").onclick = function() {
     el("nickname").value = userName;
     el("avatarFile").value = "";
     renderAvatarInto(el("loginAvatarPreview"), userAvatar);
+    renderPresetAvatars();
     el("nickname").focus();
 };
 
@@ -389,20 +413,33 @@ function drawMagnets() {
                 if (database?.moveMagnet) database.moveMagnet(key, nx, ny).catch(() => {});
             },
             () => {
-                if (confirm(`要拿掉這顆「${m.emoji || "🧲"}」磁鐵嗎？`)) {
-                    if (database?.removeMagnet) database.removeMagnet(key).catch(showError);
-                    else {
-                        delete magnets[key];
-                        localStorage.setItem("fridgeMagnets", JSON.stringify(magnets));
-                        drawMagnets();
-                    }
-                }
+                pendingMagnetKey = key;
+                el("magnetModalIcon").textContent = m.emoji || "🧲";
+                el("magnetModal").showModal();
             }
         );
 
         layer.appendChild(btn);
     });
 }
+
+el("magnetRemoveCancel").onclick = () => {
+    pendingMagnetKey = null;
+    el("magnetModal").close();
+};
+
+el("magnetRemoveConfirm").onclick = async () => {
+    if (!pendingMagnetKey) return;
+    const key = pendingMagnetKey;
+    pendingMagnetKey = null;
+    el("magnetModal").close();
+    if (database?.removeMagnet) await database.removeMagnet(key).catch(showError);
+    else {
+        delete magnets[key];
+        localStorage.setItem("fridgeMagnets", JSON.stringify(magnets));
+        drawMagnets();
+    }
+};
 
 function attachDoorDrag(elem, rot, onDrop, onClick) {
     let moved = false, startX = 0, startY = 0;
@@ -543,9 +580,10 @@ function drawFoods() {
     list.textContent = "";
     if (!filtered.length) { append(list, "div", "目前沒有符合條件的食物").className = "food-meta"; return; }
 
-    filtered.forEach(f => {
+    filtered.forEach((f, index) => {
         const card = document.createElement("div");
         card.className = "food-card" + (f.days <= 0 ? " late" : f.days <= 3 ? " soon" : "");
+        card.style.animationDelay = Math.min(index * 35, 240) + "ms";
 
         const main = document.createElement("div");
         main.className = "food-main";

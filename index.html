@@ -37,6 +37,7 @@
             <button id="clearAvatar" type="button" class="btn-mini">重設預設</button>
           </div>
         </div>
+        <div id="presetAvatars" class="avatar-presets" aria-label="預設頭像多挑一"></div>
         <button id="enter">進入冰箱</button>
         <button type="button" id="back" hidden>取消</button>
       </form>
@@ -132,6 +133,19 @@
       <button id="noteModalEdit" type="button" hidden>編輯留言</button>
       <button id="noteModalDelete" type="button" hidden>刪除留言</button>
       <button id="noteModalClose" type="button">關閉</button>
+    </div>
+  </div>
+</dialog>
+
+<!-- 磁鐵刪除確認彈窗 -->
+<dialog id="magnetModal">
+  <div class="magnet-modal-card">
+    <div id="magnetModalIcon" class="magnet-modal-icon">🧲</div>
+    <h3>要拿掉這顆磁鐵嗎？</h3>
+    <p>拿掉後會從冰箱門上移除，其他室友也會同步看到。</p>
+    <div class="note-modal-actions">
+      <button id="magnetRemoveConfirm" type="button" class="btn-no">拿掉磁鐵</button>
+      <button id="magnetRemoveCancel" type="button">先留著</button>
     </div>
   </div>
 </dialog>
