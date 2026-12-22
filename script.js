@@ -322,6 +322,7 @@ el("cancel").onclick = () => el("popup").close();
 
 el("editor").onsubmit = async function(event) {
     event.preventDefault();
+    if (!database?.add) return alert("資料庫尚未就緒，請稍候再試。");
     el("save").disabled = true;
     try {
         if (editorMode === "edit-food" && editingKey) {
@@ -367,7 +368,9 @@ el("editor").onsubmit = async function(event) {
 
 function showError(error) {
     console.error(error);
-    alert(error?.message === "NOT_OWNER" ? "你沒有權限修改這筆資料。" : "操作失敗，請檢查網路、Firebase 規則或權限。");
+    if (error?.message === "NOT_OWNER") return alert("你沒有權限修改這筆資料。");
+    if (error?.code === "PERMISSION_DENIED") return alert("資料庫拒絕寫入，請確認 Firebase Realtime Database Rules 已發布。");
+    alert("操作失敗，請檢查網路、匿名登入或 Firebase 權限。");
 }
 
 function append(box, tag, text) {
@@ -424,10 +427,7 @@ function drawNotes() {
         pv.textContent = note.content;
         card.append(topRow, pv);
 
-        attachDoorDrag(card, rot, (nx, ny) => {
-            syncNotePosition(key, nx, ny, rot);
-        }, () => openNoteModal(key));
-
+        attachDoorDrag(card, rot, (nx, ny) => syncNotePosition(key, nx, ny, rot), () => openNoteModal(key));
         board.appendChild(card);
     });
 }
@@ -464,11 +464,7 @@ function drawMagnets() {
     });
 }
 
-el("magnetRemoveCancel").onclick = () => {
-    pendingMagnetKey = null;
-    el("magnetModal").close();
-};
-
+el("magnetRemoveCancel").onclick = () => { pendingMagnetKey = null; el("magnetModal").close(); };
 el("magnetRemoveConfirm").onclick = async () => {
     if (!pendingMagnetKey) return;
     const key = pendingMagnetKey;
@@ -482,57 +478,39 @@ el("magnetRemoveConfirm").onclick = async () => {
     }
 };
 
-// 直接黏著游標拖曳：以初始 pointer 與元素中心的差值（dx/dy）計算，避免跳動
 function attachDoorDrag(elem, rot, onDrop, onClick) {
-    let moved = false;
-    let startClientX = 0, startClientY = 0;
-    let offsetX = 0, offsetY = 0;
-    let finalXPct = null, finalYPct = null;
-
+    let moved = false, startClientX = 0, startClientY = 0, offsetX = 0, offsetY = 0, finalXPct = null, finalYPct = null;
     elem.onpointerdown = e => {
         if (e.button !== 0 && e.pointerType === "mouse") return;
         moved = false;
         startClientX = e.clientX;
         startClientY = e.clientY;
-
-        const elemRect = elem.getBoundingClientRect();
-        const centerX = elemRect.left + elemRect.width / 2;
-        const centerY = elemRect.top + elemRect.height / 2;
-        offsetX = e.clientX - centerX;
-        offsetY = e.clientY - centerY;
+        const r = elem.getBoundingClientRect();
+        offsetX = e.clientX - (r.left + r.width / 2);
+        offsetY = e.clientY - (r.top + r.height / 2);
         finalXPct = null;
         finalYPct = null;
-
         elem.setPointerCapture(e.pointerId);
         elem.classList.add("dragging");
     };
-
     elem.onpointermove = e => {
         if (!elem.classList.contains("dragging")) return;
         if (Math.hypot(e.clientX - startClientX, e.clientY - startClientY) > 4) moved = true;
-
-        const containerRect = el("outside").getBoundingClientRect();
-        const targetCenterX = e.clientX - offsetX;
-        const targetCenterY = e.clientY - offsetY;
-
-        const clampedX = Math.max(containerRect.left + 20, Math.min(containerRect.right - 20, targetCenterX));
-        const clampedY = Math.max(containerRect.top + 20, Math.min(containerRect.bottom - 20, targetCenterY));
-
-        finalXPct = ((clampedX - containerRect.left) / containerRect.width) * 100;
-        finalYPct = ((clampedY - containerRect.top) / containerRect.height) * 100;
-
+        const cr = el("outside").getBoundingClientRect();
+        const cx = Math.max(cr.left + 20, Math.min(cr.right - 20, e.clientX - offsetX));
+        const cy = Math.max(cr.top + 20, Math.min(cr.bottom - 20, e.clientY - offsetY));
+        finalXPct = ((cx - cr.left) / cr.width) * 100;
+        finalYPct = ((cy - cr.top) / cr.height) * 100;
         elem.style.left = finalXPct + "%";
         elem.style.top = finalYPct + "%";
         elem.style.transform = `translate3d(-50%, -50%, 0) rotate(${rot}deg)`;
     };
-
     const finishDrag = () => {
         if (!elem.classList.contains("dragging")) return;
         elem.classList.remove("dragging");
         if (!moved && onClick) { onClick(); return; }
         if (finalXPct !== null && finalYPct !== null) onDrop(finalXPct, finalYPct);
     };
-
     elem.onpointerup = finishDrag;
     elem.onpointercancel = finishDrag;
 }
@@ -582,7 +560,7 @@ function handleRequestsUpdate() {
             }
         }
     }
-    for (const [foodKey, foodRequests] of Object.entries(requests)) {
+    for (const foodRequests of Object.values(requests)) {
         for (const [reqId, req] of Object.entries(foodRequests || {})) {
             if (req.requesterUid !== uid) continue;
             if ((req.status === "approved" || req.status === "rejected") && !notifiedRequestIds.has(reqId)) {
@@ -598,28 +576,19 @@ function handleRequestsUpdate() {
 el("askApprove").onclick = async () => {
     if (!pendingAsk) return;
     const { foodKey, reqId, req } = pendingAsk;
-    try {
-        await database.approveAsk(foodKey, reqId, req);
-        pendingAsk = null;
-        el("askModal").close();
-    } catch (error) { showError(error); }
+    try { await database.approveAsk(foodKey, reqId, req); pendingAsk = null; el("askModal").close(); }
+    catch (error) { showError(error); }
 };
 
 el("askReject").onclick = async () => {
     if (!pendingAsk) return;
     const { foodKey, reqId } = pendingAsk;
-    try {
-        await database.rejectAsk(foodKey, reqId);
-        pendingAsk = null;
-        el("askModal").close();
-    } catch (error) { showError(error); }
+    try { await database.rejectAsk(foodKey, reqId); pendingAsk = null; el("askModal").close(); }
+    catch (error) { showError(error); }
 };
 
 function drawFoods() {
-    const entries = Object.entries(foods).map(([key, food]) => ({
-        key, ...food, category: food.category || "other", days: getDaysLeft(food.date)
-    }));
-
+    const entries = Object.entries(foods).map(([key, food]) => ({ key, ...food, category: food.category || "other", days: getDaysLeft(food.date) }));
     el("statTotal").textContent = entries.length;
     el("statSoon").textContent = entries.filter(f => f.days > 0 && f.days <= 3).length;
     el("statLate").textContent = entries.filter(f => f.days <= 0).length;
@@ -712,13 +681,9 @@ function drawFoods() {
             const askBtn = document.createElement("button");
             askBtn.textContent = "我可以吃嗎？";
             askBtn.onclick = async () => {
-                if (!isUserOnline(f.ownerUid)) {
-                    return alert(`${f.buyer} 目前不在伺服器上，無法即時跳出詢問彈窗，請改用外門便利貼留言。`);
-                }
-                try {
-                    await database.sendAsk(f.key, f);
-                    alert(`已向 ${f.buyer} 發出詢問，等待對方回覆中。`);
-                } catch (error) { showError(error); }
+                if (!isUserOnline(f.ownerUid)) return alert(`${f.buyer} 目前不在伺服器上，無法即時跳出詢問彈窗，請改用外門便利貼留言。`);
+                try { await database.sendAsk(f.key, f); alert(`已向 ${f.buyer} 發出詢問，等待對方回覆中。`); }
+                catch (error) { showError(error); }
             };
             actions.appendChild(askBtn);
         }

@@ -16,9 +16,7 @@ function preview() {
         async updateNote(key, patch) { Object.assign(messages[key], patch); drawNotes(); },
         async remove(type, key) { delete lists[type][key]; drawFoods(); drawNotes(); },
         async less(key) { if (--foods[key].count === 0) delete foods[key]; drawFoods(); },
-        async moveNote(key, xPct, yPct, rot) {
-            if (messages[key]) Object.assign(messages[key], { xPct, yPct, rot });
-        },
+        async moveNote(key, xPct, yPct, rot) { if (messages[key]) Object.assign(messages[key], { xPct, yPct, rot }); },
         async addMagnet(data) { magnets["m_" + (++id)] = data; drawMagnets(); },
         async moveMagnet(key, xPct, yPct) { Object.assign(magnets[key], { xPct, yPct }); },
         async removeMagnet(key) { delete magnets[key]; drawMagnets(); },
@@ -46,7 +44,8 @@ async function connect() {
     const myPresenceRef = ref(db, "presence/" + uid);
     const setPresence = (name, avatar) => {
         if (!name) return;
-        set(myPresenceRef, { name: name || "室友", avatar: avatar || "🙂", online: true, lastSeen: Date.now() }).catch(() => {});
+        const safeAvatar = typeof avatar === "string" && avatar.length <= 4096 ? avatar : "🙂";
+        set(myPresenceRef, { name: name || "室友", avatar: safeAvatar, online: true, lastSeen: Date.now() }).catch(() => {});
         onDisconnect(myPresenceRef).update({ online: false, lastSeen: Date.now() }).catch(() => {});
     };
 
@@ -67,9 +66,7 @@ async function connect() {
                 return food;
             });
         },
-        moveNote(key, xPct, yPct, rot) {
-            return update(ref(db, "messages/" + key), { xPct, yPct, rot });
-        },
+        moveNote(key, xPct, yPct, rot) { return update(ref(db, "messages/" + key), { xPct, yPct, rot }); },
         addMagnet(data) { return push(ref(db, "magnets"), data).catch(() => {}); },
         moveMagnet(key, xPct, yPct) { return update(ref(db, "magnets/" + key), { xPct, yPct }).catch(() => {}); },
         removeMagnet(key) { return remove(ref(db, "magnets/" + key)).catch(() => {}); },
@@ -80,7 +77,7 @@ async function connect() {
                 ownerName: food.buyer,
                 requesterUid: uid,
                 requesterName: userName,
-                requesterAvatar: userAvatar,
+                requesterAvatar: typeof userAvatar === "string" && userAvatar.length <= 4096 ? userAvatar : "🙂",
                 status: "pending",
                 time: serverTimestamp()
             });
