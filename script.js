@@ -18,6 +18,7 @@ let opened = false;
 let foods = {};
 let messages = {};
 let magnets = JSON.parse(localStorage.getItem("fridgeMagnets") || "{}");
+let noteOffsets = JSON.parse(localStorage.getItem("fridgeNoteOffsets") || "{}");
 let presence = {};
 let requests = {};
 let database;
@@ -28,14 +29,49 @@ let categoryFilter = "all";
 let sortBy = "expiry";
 let clearedCount = Number(localStorage.getItem("fridgeCleared") || 0);
 
-let editorMode = "create"; // create | edit-food | edit-note
+let editorMode = "create";
 let editingKey = null;
 let activeNoteKey = null;
 let pendingMagnetKey = null;
 let pendingAsk = null;
 let notifiedRequestIds = new Set();
+let noteSyncTimers = {};
 
 el("status").textContent = "正在準備冰箱…";
+
+function saveNoteOffsetsLocal() {
+    localStorage.setItem("fridgeNoteOffsets", JSON.stringify(noteOffsets));
+}
+
+function getNotePosition(key, note, idx) {
+    const local = noteOffsets[key];
+    if (local && typeof local.xPct === "number" && typeof local.yPct === "number") {
+        return {
+            xPct: local.xPct,
+            yPct: local.yPct,
+            rot: typeof local.rot === "number" ? local.rot : (typeof note.rot === "number" ? note.rot : (idx % 2 === 0 ? -3 : 3))
+        };
+    }
+    return {
+        xPct: typeof note.xPct === "number" ? note.xPct : (14 + (idx * 19) % 68),
+        yPct: typeof note.yPct === "number" ? note.yPct : (24 + (idx * 17) % 52),
+        rot: typeof note.rot === "number" ? note.rot : (idx % 2 === 0 ? -3 : 3)
+    };
+}
+
+function syncNotePosition(key, xPct, yPct, rot) {
+    noteOffsets[key] = { xPct, yPct, rot };
+    saveNoteOffsetsLocal();
+    if (messages[key]) {
+        messages[key].xPct = xPct;
+        messages[key].yPct = yPct;
+        messages[key].rot = rot;
+    }
+    clearTimeout(noteSyncTimers[key]);
+    noteSyncTimers[key] = setTimeout(() => {
+        if (database?.moveNote) database.moveNote(key, xPct, yPct, rot).catch(() => {});
+    }, 120);
+}
 
 function isImageAvatar(val) {
     return typeof val === "string" && (val.startsWith("data:image/") || val.startsWith("https://") || val.startsWith("http://"));
@@ -355,16 +391,23 @@ function drawNotes() {
         append(board, "div", "還沒有留言，貼上第一張便利貼吧！").className = "empty-notes";
         return;
     }
+
+    keys.forEach(key => {
+        const note = messages[key];
+        if (typeof note?.xPct === "number" && typeof note?.yPct === "number" && !noteOffsets[key]) {
+            noteOffsets[key] = { xPct: note.xPct, yPct: note.yPct, rot: typeof note.rot === "number" ? note.rot : 0 };
+        }
+    });
+    saveNoteOffsetsLocal();
+
     keys.forEach((key, idx) => {
         const note = messages[key];
         const card = document.createElement("div");
         card.className = "sticky-mini " + (note.color || "yellow");
-        const xPct = typeof note.xPct === "number" ? note.xPct : (14 + (idx * 19) % 68);
-        const yPct = typeof note.yPct === "number" ? note.yPct : (24 + (idx * 17) % 52);
-        const rot = typeof note.rot === "number" ? note.rot : (idx % 2 === 0 ? -3 : 3);
+        const { xPct, yPct, rot } = getNotePosition(key, note, idx);
         card.style.left = xPct + "%";
         card.style.top = yPct + "%";
-        card.style.transform = `translate(-50%, -50%) rotate(${rot}deg)`;
+        card.style.transform = `translate3d(-50%, -50%, 0) rotate(${rot}deg)`;
 
         const topRow = document.createElement("div");
         topRow.className = "sticky-top";
@@ -382,10 +425,7 @@ function drawNotes() {
         card.append(topRow, pv);
 
         attachDoorDrag(card, rot, (nx, ny) => {
-            if (!isNoteOwner(note)) return;
-            messages[key].xPct = nx;
-            messages[key].yPct = ny;
-            if (database?.moveNote) database.moveNote(key, nx, ny).catch(() => {});
+            syncNotePosition(key, nx, ny, rot);
         }, () => openNoteModal(key));
 
         board.appendChild(card);
@@ -402,6 +442,7 @@ function drawMagnets() {
         btn.textContent = m.emoji || "🧲";
         btn.style.left = (m.xPct ?? 50) + "%";
         btn.style.top = (m.yPct ?? 12) + "%";
+        btn.style.transform = "translate3d(-50%, -50%, 0)";
 
         attachDoorDrag(
             btn,
@@ -441,35 +482,59 @@ el("magnetRemoveConfirm").onclick = async () => {
     }
 };
 
+// 直接黏著游標拖曳：以初始 pointer 與元素中心的差值（dx/dy）計算，避免跳動
 function attachDoorDrag(elem, rot, onDrop, onClick) {
-    let moved = false, startX = 0, startY = 0;
+    let moved = false;
+    let startClientX = 0, startClientY = 0;
+    let offsetX = 0, offsetY = 0;
+    let finalXPct = null, finalYPct = null;
+
     elem.onpointerdown = e => {
+        if (e.button !== 0 && e.pointerType === "mouse") return;
         moved = false;
-        startX = e.clientX;
-        startY = e.clientY;
+        startClientX = e.clientX;
+        startClientY = e.clientY;
+
+        const elemRect = elem.getBoundingClientRect();
+        const centerX = elemRect.left + elemRect.width / 2;
+        const centerY = elemRect.top + elemRect.height / 2;
+        offsetX = e.clientX - centerX;
+        offsetY = e.clientY - centerY;
+        finalXPct = null;
+        finalYPct = null;
+
         elem.setPointerCapture(e.pointerId);
         elem.classList.add("dragging");
     };
+
     elem.onpointermove = e => {
         if (!elem.classList.contains("dragging")) return;
-        const rect = el("outside").getBoundingClientRect();
-        if (Math.hypot(e.clientX - startX, e.clientY - startY) > 6) moved = true;
-        const xPct = Math.max(8, Math.min(92, ((e.clientX - rect.left) / rect.width) * 100));
-        const yPct = Math.max(6, Math.min(92, ((e.clientY - rect.top) / rect.height) * 100));
-        elem.style.left = xPct + "%";
-        elem.style.top = yPct + "%";
-        elem.style.transform = `translate(-50%, -50%) rotate(${rot}deg)`;
-        elem.dataset.xPct = xPct;
-        elem.dataset.yPct = yPct;
+        if (Math.hypot(e.clientX - startClientX, e.clientY - startClientY) > 4) moved = true;
+
+        const containerRect = el("outside").getBoundingClientRect();
+        const targetCenterX = e.clientX - offsetX;
+        const targetCenterY = e.clientY - offsetY;
+
+        const clampedX = Math.max(containerRect.left + 20, Math.min(containerRect.right - 20, targetCenterX));
+        const clampedY = Math.max(containerRect.top + 20, Math.min(containerRect.bottom - 20, targetCenterY));
+
+        finalXPct = ((clampedX - containerRect.left) / containerRect.width) * 100;
+        finalYPct = ((clampedY - containerRect.top) / containerRect.height) * 100;
+
+        elem.style.left = finalXPct + "%";
+        elem.style.top = finalYPct + "%";
+        elem.style.transform = `translate3d(-50%, -50%, 0) rotate(${rot}deg)`;
     };
-    elem.onpointerup = () => {
+
+    const finishDrag = () => {
         if (!elem.classList.contains("dragging")) return;
         elem.classList.remove("dragging");
         if (!moved && onClick) { onClick(); return; }
-        const nx = Number(elem.dataset.xPct);
-        const ny = Number(elem.dataset.yPct);
-        if (!Number.isNaN(nx) && !Number.isNaN(ny)) onDrop(nx, ny);
+        if (finalXPct !== null && finalYPct !== null) onDrop(finalXPct, finalYPct);
     };
+
+    elem.onpointerup = finishDrag;
+    elem.onpointercancel = finishDrag;
 }
 
 function openNoteModal(key) {
@@ -492,8 +557,12 @@ el("noteModalClose").onclick = () => el("noteModal").close();
 el("noteModalEdit").onclick = () => { const k = activeNoteKey; el("noteModal").close(); openNoteEditor(k); };
 el("noteModalDelete").onclick = async () => {
     if (!activeNoteKey || !isNoteOwner(messages[activeNoteKey])) return;
-    try { await database.remove("messages", activeNoteKey); el("noteModal").close(); }
-    catch (error) { showError(error); }
+    try {
+        await database.remove("messages", activeNoteKey);
+        delete noteOffsets[activeNoteKey];
+        saveNoteOffsetsLocal();
+        el("noteModal").close();
+    } catch (error) { showError(error); }
 };
 
 function handleRequestsUpdate() {
