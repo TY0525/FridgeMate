@@ -29,11 +29,14 @@
       <form id="login">
         <h2>請輸入你的名字</h2>
         <input id="nickname" type="text" maxlength="16" placeholder="輸入名字" required autofocus>
+        <div class="avatar-picker" id="loginAvatars" aria-label="選擇頭像"></div>
         <button id="enter">進入冰箱</button>
         <button type="button" id="back" hidden>取消</button>
       </form>
       <div id="notes" hidden></div>
     </div>
+    <!-- 整扇冰箱門可自由拖曳的磁鐵層 -->
+    <div id="magnetLayer" class="magnet-layer" hidden aria-label="冰箱磁鐵"></div>
   </div>
 
   <div id="inside" class="inside-panel" hidden>
@@ -54,20 +57,7 @@
       </select>
     </div>
 
-    <div class="zones">
-      <section class="zone" data-zone="fridge">
-        <header>🧊 冷藏室 <span class="count" id="countFridge">0</span></header>
-        <div class="zone-list" id="zone-fridge"></div>
-      </section>
-      <section class="zone" data-zone="freezer">
-        <header>❄️ 冷凍庫 <span class="count" id="countFreezer">0</span></header>
-        <div class="zone-list" id="zone-freezer"></div>
-      </section>
-      <section class="zone" data-zone="produce">
-        <header>🥗 蔬果室 <span class="count" id="countProduce">0</span></header>
-        <div class="zone-list" id="zone-produce"></div>
-      </section>
-    </div>
+    <div id="foodList" class="food-list"></div>
 
     <details class="cleanup-box">
       <summary>🧹 清冰箱清單（即期／已過期提醒）</summary>
@@ -78,6 +68,7 @@
 
 <div id="actions" hidden>
   <button id="add">＋ 新增留言</button>
+  <button id="addMagnet" type="button">🧲 貼磁鐵</button>
   <button id="toggle">打開冰箱</button>
 </div>
 <p id="status"></p>
@@ -103,11 +94,6 @@
         <label>有效期限<input type="date" id="expiry" max="9999-12-31" required></label>
       </div>
       <div class="row-2">
-        <label>存放分區<select id="zone">
-          <option value="fridge">🧊 冷藏室</option>
-          <option value="freezer">❄️ 冷凍庫</option>
-          <option value="produce">🥗 蔬果室</option>
-        </select></label>
         <label>食物分類<select id="category">
           <option value="dairy">🥛 乳製品/飲料</option>
           <option value="veggie">🥬 蔬果</option>
@@ -115,14 +101,32 @@
           <option value="dessert">🍮 點心/冷凍</option>
           <option value="other">📦 其他</option>
         </select></label>
+        <label class="checkbox-row" style="margin-top:26px">
+          <input type="checkbox" id="shareable"> 自由取用
+        </label>
       </div>
-      <label class="checkbox-row">
-        <input type="checkbox" id="shareable"> 標記為「自由取用／即期出清」（室友可直接拿）
-      </label>
     </div>
     <button id="save">發布</button>
     <button id="cancel" type="button">取消</button>
   </form>
+</dialog>
+
+<!-- 便利貼詳情彈窗 -->
+<dialog id="noteModal">
+  <div id="noteModalCard" class="note-modal-card">
+    <div class="note-modal-head">
+      <span id="noteModalAvatar" class="avatar-badge"></span>
+      <div>
+        <strong id="noteModalAuthor"></strong>
+        <small id="noteModalTime"></small>
+      </div>
+    </div>
+    <p id="noteModalContent"></p>
+    <div class="note-modal-actions">
+      <button id="noteModalDelete" type="button" hidden>刪除留言</button>
+      <button id="noteModalClose" type="button">關閉</button>
+    </div>
+  </div>
 </dialog>
 
 <script src="script.js"></script>

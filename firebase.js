@@ -24,9 +24,20 @@ function preview() {
         async less(key) {
             if (--foods[key].count === 0) delete foods[key];
             drawFoods();
+        },
+        async moveNote(key, xPct, yPct) {
+            if (messages[key]) { messages[key].xPct = xPct; messages[key].yPct = yPct; }
+        },
+        async addMagnet(data) {
+            magnets["m_" + (++id)] = data;
+            drawMagnets();
+        },
+        async moveMagnet(key, xPct, yPct) {
+            if (magnets[key]) { magnets[key].xPct = xPct; magnets[key].yPct = yPct; }
         }
     };
     drawNotes();
+    drawMagnets();
     drawFoods();
     el("status").textContent = "單頁試用中 · 重新整理會清空資料";
     el("add").disabled = false;
@@ -35,7 +46,7 @@ function preview() {
 async function connect() {
     const { initializeApp } = await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js");
     const { getAuth, signInAnonymously } = await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js");
-    const { getDatabase, ref, push, remove, onValue, runTransaction, serverTimestamp } =
+    const { getDatabase, ref, push, remove, update, onValue, runTransaction, serverTimestamp } =
         await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js");
 
     const app = initializeApp(firebaseConfig);
@@ -58,6 +69,15 @@ async function connect() {
                 food.count--;
                 return food;
             });
+        },
+        moveNote(key, xPct, yPct) {
+            return update(ref(db, "messages/" + key), { xPct, yPct }).catch(() => {});
+        },
+        addMagnet(data) {
+            return push(ref(db, "magnets"), data).catch(() => {});
+        },
+        moveMagnet(key, xPct, yPct) {
+            return update(ref(db, "magnets/" + key), { xPct, yPct }).catch(() => {});
         }
     };
 
@@ -72,6 +92,14 @@ async function connect() {
     onValue(ref(db, ".info/connected"), snap => { online = snap.val() === true; ready(); });
     onValue(ref(db, "foods"), snap => { foods = snap.val() || {}; drawFoods(); loadedFoods = true; ready(); }, failed);
     onValue(ref(db, "messages"), snap => { messages = snap.val() || {}; drawNotes(); loadedNotes = true; ready(); }, failed);
+    onValue(ref(db, "magnets"), snap => {
+        const val = snap.val();
+        if (val && Object.keys(val).length) {
+            magnets = val;
+            localStorage.setItem("fridgeMagnets", JSON.stringify(magnets));
+            drawMagnets();
+        }
+    }, () => {});
 }
 
 function failed(error) {
