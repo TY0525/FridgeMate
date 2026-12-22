@@ -16,7 +16,9 @@ function preview() {
         async updateNote(key, patch) { Object.assign(messages[key], patch); drawNotes(); },
         async remove(type, key) { delete lists[type][key]; drawFoods(); drawNotes(); },
         async less(key) { if (--foods[key].count === 0) delete foods[key]; drawFoods(); },
-        async moveNote(key, xPct, yPct) { Object.assign(messages[key], { xPct, yPct }); },
+        async moveNote(key, xPct, yPct, rot) {
+            if (messages[key]) Object.assign(messages[key], { xPct, yPct, rot });
+        },
         async addMagnet(data) { magnets["m_" + (++id)] = data; drawMagnets(); },
         async moveMagnet(key, xPct, yPct) { Object.assign(magnets[key], { xPct, yPct }); },
         async removeMagnet(key) { delete magnets[key]; drawMagnets(); },
@@ -26,7 +28,7 @@ function preview() {
         setPresence() {}
     };
     drawNotes(); drawMagnets(); drawFoods();
-    el("status").textContent = "單頁試用中 · 重新整理會清空資料";
+    el("status").textContent = "單頁試用中 · 便利貼位置已存本機";
     el("add").disabled = false;
 }
 
@@ -65,7 +67,9 @@ async function connect() {
                 return food;
             });
         },
-        moveNote(key, xPct, yPct) { return update(ref(db, "messages/" + key), { xPct, yPct }).catch(() => {}); },
+        moveNote(key, xPct, yPct, rot) {
+            return update(ref(db, "messages/" + key), { xPct, yPct, rot });
+        },
         addMagnet(data) { return push(ref(db, "magnets"), data).catch(() => {}); },
         moveMagnet(key, xPct, yPct) { return update(ref(db, "magnets/" + key), { xPct, yPct }).catch(() => {}); },
         removeMagnet(key) { return remove(ref(db, "magnets/" + key)).catch(() => {}); },
