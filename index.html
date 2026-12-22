@@ -11,7 +11,6 @@
 <h1>公共冰箱 <span>Fridge Mate</span></h1>
 <p>記錄冰箱裡的食物，也留下想對室友說的話！</p>
 
-<!-- 狀態摘要與統計小卡 -->
 <section id="summaryBar" class="summary-bar" hidden aria-label="冰箱狀態摘要">
   <button type="button" class="chip active" data-filter="all">全部 <strong id="statTotal">0</strong></button>
   <button type="button" class="chip warn" data-filter="soon">快過期 <strong id="statSoon">0</strong></button>
@@ -21,7 +20,6 @@
   <span class="stat-note" id="statCleared">本機已消耗 0 份</span>
 </section>
 
-<!-- 冰箱外部 / 內部 -->
 <main id="fridgeStage">
   <div id="outside" class="door-panel">
     <div class="door top"><img src="images/magnets.svg" alt=""></div>
@@ -35,7 +33,6 @@
       </form>
       <div id="notes" hidden></div>
     </div>
-    <!-- 整扇冰箱門可自由拖曳的磁鐵層 -->
     <div id="magnetLayer" class="magnet-layer" hidden aria-label="冰箱磁鐵"></div>
   </div>
 
@@ -73,7 +70,7 @@
 </div>
 <p id="status"></p>
 
-<!-- 共用新增表單 -->
+<!-- 新增 / 編輯表單 -->
 <dialog id="popup">
   <form id="editor">
     <h2 id="heading"></h2>
@@ -123,8 +120,21 @@
     </div>
     <p id="noteModalContent"></p>
     <div class="note-modal-actions">
+      <button id="noteModalEdit" type="button" hidden>編輯留言</button>
       <button id="noteModalDelete" type="button" hidden>刪除留言</button>
       <button id="noteModalClose" type="button">關閉</button>
+    </div>
+  </div>
+</dialog>
+
+<!-- 食物主人審核「我可以吃嗎？」彈窗 -->
+<dialog id="askModal">
+  <div class="ask-modal-card">
+    <h3>🍽️ 室友詢問是否可以吃</h3>
+    <p id="askModalText"></p>
+    <div class="note-modal-actions">
+      <button id="askApprove" type="button" class="btn-ok">同意並轉移權限</button>
+      <button id="askReject" type="button" class="btn-no">不同意</button>
     </div>
   </div>
 </dialog>

@@ -1,9 +1,7 @@
-﻿function el(id) {
-    return document.getElementById(id);
-}
+﻿function el(id) { return document.getElementById(id); }
 
 const AVATARS = ["🐶", "🐱", "🐻", "🦊", "🐸", "🐧", "🍓", "🥛"];
-const MAGNET_EMOJIS = ["🧲", "⭐", "🍓", "🥛", "🍀", "💛"];
+const MAGNET_EMOJIS = ["🧲", "⭐", "🍓", "🥛", "🍀", "💛", "🧸", "🍡"];
 const CATEGORY_LABELS = {
     dairy: "🥛 乳製品/飲料",
     veggie: "🥬 蔬果",
@@ -19,6 +17,8 @@ let opened = false;
 let foods = {};
 let messages = {};
 let magnets = JSON.parse(localStorage.getItem("fridgeMagnets") || "{}");
+let presence = {};
+let requests = {};
 let database;
 
 let activeFilter = "all";
@@ -26,11 +26,28 @@ let searchQuery = "";
 let categoryFilter = "all";
 let sortBy = "expiry";
 let clearedCount = Number(localStorage.getItem("fridgeCleared") || 0);
+
+let editorMode = "create"; // create | edit-food | edit-note
+let editingKey = null;
 let activeNoteKey = null;
+let pendingAsk = null;
+let notifiedRequestIds = new Set();
 
 el("status").textContent = "正在準備冰箱…";
 
-// 頭像選擇器
+function isFoodOwner(food) {
+    return Boolean(uid && food.ownerUid && food.ownerUid === uid);
+}
+function isNoteOwner(note) {
+    return Boolean(uid && note.uid && note.uid === uid);
+}
+function isUserOnline(targetUid) {
+    if (!targetUid) return false;
+    if (uid === "preview") return true;
+    const p = presence[targetUid];
+    return Boolean(p && p.online && Date.now() - (p.lastSeen || 0) < 45000);
+}
+
 function renderAvatarPicker() {
     const box = el("loginAvatars");
     box.textContent = "";
@@ -39,10 +56,7 @@ function renderAvatarPicker() {
         btn.type = "button";
         btn.className = "avatar-option" + (emo === userAvatar ? " selected" : "");
         btn.textContent = emo;
-        btn.onclick = () => {
-            userAvatar = emo;
-            renderAvatarPicker();
-        };
+        btn.onclick = () => { userAvatar = emo; renderAvatarPicker(); };
         box.appendChild(btn);
     });
 }
@@ -79,12 +93,8 @@ function switchView() {
         el("addMagnet").hidden = opened;
         el("toggle").textContent = opened ? "關閉冰箱" : "打開冰箱";
         el("add").textContent = opened ? "＋ 新增食物" : "＋ 新增留言";
-        if (!opened) {
-            drawNotes();
-            drawMagnets();
-        } else {
-            drawFoods();
-        }
+        if (!opened) { drawNotes(); drawMagnets(); }
+        else { drawFoods(); }
         stage.classList.remove("is-opening");
     }, 180);
 }
@@ -98,6 +108,7 @@ el("login").onsubmit = function(event) {
     userName = name;
     localStorage.setItem("fridgeName", name);
     localStorage.setItem("fridgeAvatar", userAvatar);
+    if (database?.setPresence) database.setPresence(userName, userAvatar);
     showBoard();
 };
 
@@ -112,34 +123,24 @@ el("rename").onclick = function() {
 el("back").onclick = showBoard;
 el("toggle").onclick = () => { opened = !opened; switchView(); };
 
-// 新增磁鐵
+// 無限貼磁鐵
 el("addMagnet").onclick = async () => {
     const emoji = MAGNET_EMOJIS[Math.floor(Math.random() * MAGNET_EMOJIS.length)];
-    const data = {
-        emoji,
-        xPct: 20 + Math.random() * 60,
-        yPct: 12 + Math.random() * 65
-    };
-    if (database?.addMagnet) {
-        await database.addMagnet(data).catch(showError);
-    } else {
-        magnets["m_" + Date.now()] = data;
+    const data = { emoji, xPct: 12 + Math.random() * 76, yPct: 8 + Math.random() * 78 };
+    if (database?.addMagnet) await database.addMagnet(data).catch(showError);
+    else {
+        magnets["m_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6)] = data;
         localStorage.setItem("fridgeMagnets", JSON.stringify(magnets));
         drawMagnets();
     }
 };
 
-// 摘要列篩選
 document.querySelectorAll("#summaryBar .chip").forEach(btn => {
     btn.onclick = () => {
         activeFilter = btn.dataset.filter;
         document.querySelectorAll("#summaryBar .chip").forEach(b => b.classList.toggle("active", b === btn));
-        if (!opened && activeFilter !== "all") {
-            opened = true;
-            switchView();
-        } else {
-            drawFoods();
-        }
+        if (!opened && activeFilter !== "all") { opened = true; switchView(); }
+        else drawFoods();
     };
 });
 
@@ -147,44 +148,103 @@ el("searchFood").oninput = e => { searchQuery = e.target.value.trim().toLowerCas
 el("categoryFilter").onchange = e => { categoryFilter = e.target.value; drawFoods(); };
 el("sortFood").onchange = e => { sortBy = e.target.value; drawFoods(); };
 
-// 新增表單
-el("add").onclick = function() {
+function openFoodEditor(key = null) {
     el("editor").reset();
-    el("foodFields").hidden = !opened;
-    el("messageFields").hidden = opened;
-    ["food", "qty", "expiry", "category", "shareable"].forEach(id => el(id).disabled = !opened);
-    el("message").disabled = opened;
-    el("heading").textContent = opened ? "新增食物" : "新增留言";
-    el("author").textContent = `${userAvatar} ` + (opened ? "購買者：" : "留言者：") + userName;
-    el("save").textContent = opened ? "確認新增" : "發布";
-    el("popup").showModal();
-};
+    el("foodFields").hidden = false;
+    el("messageFields").hidden = true;
+    ["food", "qty", "expiry", "category", "shareable"].forEach(id => el(id).disabled = false);
+    el("message").disabled = true;
 
+    if (key && foods[key]) {
+        const f = foods[key];
+        if (!isFoodOwner(f)) return alert("只有食物擁有者可以編輯這項食物。");
+        editorMode = "edit-food";
+        editingKey = key;
+        el("heading").textContent = "編輯食物";
+        el("food").value = f.name;
+        el("qty").value = f.count;
+        el("expiry").value = f.date;
+        el("category").value = f.category || "other";
+        el("shareable").checked = Boolean(f.shareable);
+        el("save").textContent = "儲存變更";
+    } else {
+        editorMode = "create";
+        editingKey = null;
+        el("heading").textContent = "新增食物";
+        el("save").textContent = "確認新增";
+    }
+    el("author").textContent = `${userAvatar} 購買者：${userName}`;
+    el("popup").showModal();
+}
+
+function openNoteEditor(key = null) {
+    el("editor").reset();
+    el("foodFields").hidden = true;
+    el("messageFields").hidden = false;
+    ["food", "qty", "expiry", "category", "shareable"].forEach(id => el(id).disabled = true);
+    el("message").disabled = false;
+
+    if (key && messages[key]) {
+        const n = messages[key];
+        if (!isNoteOwner(n)) return alert("只有留言本人可以編輯這張便利貼。");
+        editorMode = "edit-note";
+        editingKey = key;
+        el("heading").textContent = "編輯留言";
+        el("message").value = n.content;
+        el("color").value = n.color || "yellow";
+        el("save").textContent = "儲存變更";
+    } else {
+        editorMode = "create";
+        editingKey = null;
+        el("heading").textContent = "新增留言";
+        el("save").textContent = "發布";
+    }
+    el("author").textContent = `${userAvatar} 留言者：${userName}`;
+    el("popup").showModal();
+}
+
+el("add").onclick = () => opened ? openFoodEditor(null) : openNoteEditor(null);
 el("cancel").onclick = () => el("popup").close();
 
 el("editor").onsubmit = async function(event) {
     event.preventDefault();
-    let data;
-    if (opened) {
-        const name = el("food").value.trim();
-        const count = Number(el("qty").value);
-        const date = el("expiry").value;
-        const category = el("category").value;
-        const shareable = el("shareable").checked;
-        if (!name || !Number.isInteger(count) || count < 1 || !date) return alert("請完整填寫食物資料");
-        data = { name, buyer: userName, avatar: userAvatar, ownerUid: uid, count, date, category, shareable };
-    } else {
-        const content = el("message").value.trim();
-        if (!content) return alert("請輸入留言");
-        const keys = Object.keys(messages);
-        const xPct = 14 + ((keys.length * 19) % 68);
-        const yPct = 24 + ((keys.length * 17) % 52);
-        const rot = keys.length % 2 === 0 ? -3 : 3;
-        data = { author: userName, avatar: userAvatar, content, color: el("color").value, uid, time: Date.now(), xPct, yPct, rot };
-    }
     el("save").disabled = true;
     try {
-        await database.add(opened ? "foods" : "messages", data);
+        if (editorMode === "edit-food" && editingKey) {
+            const orig = foods[editingKey];
+            if (!orig || !isFoodOwner(orig)) throw new Error("NOT_OWNER");
+            const patch = {
+                name: el("food").value.trim(),
+                count: Number(el("qty").value),
+                date: el("expiry").value,
+                category: el("category").value,
+                shareable: el("shareable").checked
+            };
+            await database.updateFood(editingKey, patch);
+        } else if (editorMode === "edit-note" && editingKey) {
+            const orig = messages[editingKey];
+            if (!orig || !isNoteOwner(orig)) throw new Error("NOT_OWNER");
+            await database.updateNote(editingKey, {
+                content: el("message").value.trim(),
+                color: el("color").value
+            });
+        } else if (opened) {
+            const name = el("food").value.trim();
+            const count = Number(el("qty").value);
+            const date = el("expiry").value;
+            const category = el("category").value;
+            const shareable = el("shareable").checked;
+            if (!name || !Number.isInteger(count) || count < 1 || !date) return alert("請完整填寫食物資料");
+            await database.add("foods", { name, buyer: userName, avatar: userAvatar, ownerUid: uid, count, date, category, shareable });
+        } else {
+            const content = el("message").value.trim();
+            if (!content) return alert("請輸入留言");
+            const keys = Object.keys(messages);
+            const xPct = 14 + ((keys.length * 19) % 68);
+            const yPct = 24 + ((keys.length * 17) % 52);
+            const rot = keys.length % 2 === 0 ? -3 : 3;
+            await database.add("messages", { author: userName, avatar: userAvatar, content, color: el("color").value, uid, time: Date.now(), xPct, yPct, rot });
+        }
         el("popup").close();
     } catch (error) {
         showError(error);
@@ -194,7 +254,7 @@ el("editor").onsubmit = async function(event) {
 
 function showError(error) {
     console.error(error);
-    alert("操作失敗，請檢查網路、Firebase 規則或權限。");
+    alert(error?.message === "NOT_OWNER" ? "你沒有權限修改這筆資料。" : "操作失敗，請檢查網路、Firebase 規則或權限。");
 }
 
 function append(box, tag, text) {
@@ -210,7 +270,6 @@ function getDaysLeft(dateStr) {
     return (Date.parse(dateStr) - today) / 86400000;
 }
 
-// 便利貼：迷你卡片 + 整扇冰箱門自由拖曳 + 點開看詳情
 function drawNotes() {
     const board = el("notes");
     board.textContent = "";
@@ -219,16 +278,13 @@ function drawNotes() {
         append(board, "div", "還沒有留言，貼上第一張便利貼吧！").className = "empty-notes";
         return;
     }
-
     keys.forEach((key, idx) => {
         const note = messages[key];
         const card = document.createElement("div");
         card.className = "sticky-mini " + (note.color || "yellow");
-
         const xPct = typeof note.xPct === "number" ? note.xPct : (14 + (idx * 19) % 68);
         const yPct = typeof note.yPct === "number" ? note.yPct : (24 + (idx * 17) % 52);
         const rot = typeof note.rot === "number" ? note.rot : (idx % 2 === 0 ? -3 : 3);
-
         card.style.left = xPct + "%";
         card.style.top = yPct + "%";
         card.style.transform = `translate(-50%, -50%) rotate(${rot}deg)`;
@@ -249,6 +305,7 @@ function drawNotes() {
         card.append(topRow, pv);
 
         attachDoorDrag(card, rot, (nx, ny) => {
+            if (!isNoteOwner(note)) return;
             messages[key].xPct = nx;
             messages[key].yPct = ny;
             if (database?.moveNote) database.moveNote(key, nx, ny).catch(() => {});
@@ -262,37 +319,53 @@ function drawMagnets() {
     const layer = el("magnetLayer");
     layer.textContent = "";
     Object.entries(magnets).forEach(([key, m]) => {
+        const wrap = document.createElement("div");
+        wrap.className = "magnet-wrap";
+        wrap.style.left = (m.xPct ?? 50) + "%";
+        wrap.style.top = (m.yPct ?? 12) + "%";
+
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className = "magnet-item";
         btn.textContent = m.emoji || "🧲";
-        btn.style.left = (m.xPct ?? 50) + "%";
-        btn.style.top = (m.yPct ?? 12) + "%";
-        btn.style.transform = "translate(-50%, -50%)";
 
-        attachDoorDrag(btn, 0, (nx, ny) => {
+        const rm = document.createElement("button");
+        rm.type = "button";
+        rm.className = "magnet-remove";
+        rm.title = "拿掉磁鐵";
+        rm.textContent = "×";
+        rm.onclick = e => {
+            e.stopPropagation();
+            if (database?.removeMagnet) database.removeMagnet(key).catch(showError);
+            else {
+                delete magnets[key];
+                localStorage.setItem("fridgeMagnets", JSON.stringify(magnets));
+                drawMagnets();
+            }
+        };
+
+        attachDoorDrag(wrap, 0, (nx, ny) => {
             magnets[key].xPct = nx;
             magnets[key].yPct = ny;
             localStorage.setItem("fridgeMagnets", JSON.stringify(magnets));
             if (database?.moveMagnet) database.moveMagnet(key, nx, ny).catch(() => {});
         }, null);
 
-        layer.appendChild(btn);
+        wrap.append(btn, rm);
+        layer.appendChild(wrap);
     });
 }
 
 function attachDoorDrag(elem, rot, onDrop, onClick) {
-    let moved = false;
-    let startX = 0, startY = 0;
-
+    let moved = false, startX = 0, startY = 0;
     elem.onpointerdown = e => {
+        if (e.target.classList.contains("magnet-remove")) return;
         moved = false;
         startX = e.clientX;
         startY = e.clientY;
         elem.setPointerCapture(e.pointerId);
         elem.classList.add("dragging");
     };
-
     elem.onpointermove = e => {
         if (!elem.classList.contains("dragging")) return;
         const rect = el("outside").getBoundingClientRect();
@@ -305,14 +378,10 @@ function attachDoorDrag(elem, rot, onDrop, onClick) {
         elem.dataset.xPct = xPct;
         elem.dataset.yPct = yPct;
     };
-
     elem.onpointerup = () => {
         if (!elem.classList.contains("dragging")) return;
         elem.classList.remove("dragging");
-        if (!moved && onClick) {
-            onClick();
-            return;
-        }
+        if (!moved && onClick) { onClick(); return; }
         const nx = Number(elem.dataset.xPct);
         const ny = Number(elem.dataset.yPct);
         if (!Number.isNaN(nx) && !Number.isNaN(ny)) onDrop(nx, ny);
@@ -329,71 +398,105 @@ function openNoteModal(key) {
     const d = new Date(note.time || Date.now());
     el("noteModalTime").textContent = `${d.getMonth() + 1}/${d.getDate()} ${d.toTimeString().slice(0, 5)}`;
     el("noteModalContent").textContent = note.content;
-    el("noteModalDelete").hidden = note.uid !== uid;
+    const mine = isNoteOwner(note);
+    el("noteModalEdit").hidden = !mine;
+    el("noteModalDelete").hidden = !mine;
     el("noteModal").showModal();
 }
 
 el("noteModalClose").onclick = () => el("noteModal").close();
+el("noteModalEdit").onclick = () => { const k = activeNoteKey; el("noteModal").close(); openNoteEditor(k); };
 el("noteModalDelete").onclick = async () => {
-    if (!activeNoteKey) return;
-    try {
-        await database.remove("messages", activeNoteKey);
-        el("noteModal").close();
-    } catch (error) {
-        showError(error);
-    }
+    if (!activeNoteKey || !isNoteOwner(messages[activeNoteKey])) return;
+    try { await database.remove("messages", activeNoteKey); el("noteModal").close(); }
+    catch (error) { showError(error); }
 };
 
-// 食物渲染（單一清單，無分區，每張卡片顯示頭像）
+// 監聽「我可以吃嗎？」請求與回覆
+function handleRequestsUpdate() {
+    if (!uid) return;
+    // 1. 食物主人收到待審核彈窗
+    if (!el("askModal").open) {
+        for (const [foodKey, foodRequests] of Object.entries(requests)) {
+            const food = foods[foodKey];
+            if (!food || !isFoodOwner(food)) continue;
+            for (const [reqId, req] of Object.entries(foodRequests || {})) {
+                if (req.status === "pending") {
+                    pendingAsk = { foodKey, reqId, req };
+                    el("askModalText").textContent = `${req.requesterAvatar || "🙂"} ${req.requesterName} 詢問是否可以吃你的「${food.name}」（剩餘 ${food.count} 份）。若同意，食物編輯權限將轉移給對方。`;
+                    el("askModal").showModal();
+                    return;
+                }
+            }
+        }
+    }
+    // 2. 提問者收到結果提醒
+    for (const [foodKey, foodRequests] of Object.entries(requests)) {
+        for (const [reqId, req] of Object.entries(foodRequests || {})) {
+            if (req.requesterUid !== uid) continue;
+            if ((req.status === "approved" || req.status === "rejected") && !notifiedRequestIds.has(reqId)) {
+                notifiedRequestIds.add(reqId);
+                alert(req.status === "approved"
+                    ? `${req.ownerName} 同意了！你現在已取得「${req.foodName}」的編輯權限。`
+                    : `${req.ownerName} 不同意分享「${req.foodName}」。`);
+            }
+        }
+    }
+}
+
+el("askApprove").onclick = async () => {
+    if (!pendingAsk) return;
+    const { foodKey, reqId, req } = pendingAsk;
+    try {
+        await database.approveAsk(foodKey, reqId, req);
+        pendingAsk = null;
+        el("askModal").close();
+    } catch (error) { showError(error); }
+};
+
+el("askReject").onclick = async () => {
+    if (!pendingAsk) return;
+    const { foodKey, reqId } = pendingAsk;
+    try {
+        await database.rejectAsk(foodKey, reqId);
+        pendingAsk = null;
+        el("askModal").close();
+    } catch (error) { showError(error); }
+};
+
 function drawFoods() {
     const entries = Object.entries(foods).map(([key, food]) => ({
-        key,
-        ...food,
-        category: food.category || "other",
-        days: getDaysLeft(food.date)
+        key, ...food, category: food.category || "other", days: getDaysLeft(food.date)
     }));
 
     el("statTotal").textContent = entries.length;
     el("statSoon").textContent = entries.filter(f => f.days > 0 && f.days <= 3).length;
     el("statLate").textContent = entries.filter(f => f.days <= 0).length;
     el("statShare").textContent = entries.filter(f => !!f.shareable).length;
-    el("statMine").textContent = entries.filter(f => (f.ownerUid && f.ownerUid === uid) || (!f.ownerUid && f.buyer === userName)).length;
+    el("statMine").textContent = entries.filter(f => isFoodOwner(f)).length;
     el("statCleared").textContent = "本機已消耗 " + clearedCount + " 份";
 
     const cleanupList = el("cleanupList");
     cleanupList.textContent = "";
     const urgent = entries.filter(f => f.days <= 3).sort((a, b) => a.days - b.days);
-    if (!urgent.length) {
-        append(cleanupList, "li", "目前沒有即期或已過期食物，冰箱很健康！");
-    } else {
-        urgent.forEach(f => {
-            const label = f.days < 0 ? `已過期 ${Math.abs(f.days)} 天` : f.days === 0 ? "今天到期" : `剩 ${f.days} 天`;
-            append(cleanupList, "li", `${f.avatar || "🙂"} ${f.name}（${f.buyer} · ${label}）`);
-        });
-    }
+    if (!urgent.length) append(cleanupList, "li", "目前沒有即期或已過期食物，冰箱很健康！");
+    else urgent.forEach(f => append(cleanupList, "li", `${f.avatar || "🙂"} ${f.name}（${f.buyer} · ${f.days < 0 ? `已過期 ${Math.abs(f.days)} 天` : f.days === 0 ? "今天到期" : `剩 ${f.days} 天`}）`));
 
     let filtered = entries.filter(f => {
         if (activeFilter === "soon" && !(f.days > 0 && f.days <= 3)) return false;
         if (activeFilter === "late" && !(f.days <= 0)) return false;
         if (activeFilter === "share" && !f.shareable) return false;
-        if (activeFilter === "mine" && !((f.ownerUid && f.ownerUid === uid) || (!f.ownerUid && f.buyer === userName))) return false;
+        if (activeFilter === "mine" && !isFoodOwner(f)) return false;
         if (categoryFilter !== "all" && f.category !== categoryFilter) return false;
         if (searchQuery && !`${f.name} ${f.buyer}`.toLowerCase().includes(searchQuery)) return false;
         return true;
     });
 
-    filtered.sort((a, b) => {
-        if (sortBy === "qty") return b.count - a.count;
-        if (sortBy === "name") return a.name.localeCompare(b.name, "zh-Hant");
-        return a.days - b.days;
-    });
+    filtered.sort((a, b) => sortBy === "qty" ? b.count - a.count : sortBy === "name" ? a.name.localeCompare(b.name, "zh-Hant") : a.days - b.days);
 
     const list = el("foodList");
     list.textContent = "";
-    if (!filtered.length) {
-        append(list, "div", "目前沒有符合條件的食物").className = "food-meta";
-        return;
-    }
+    if (!filtered.length) { append(list, "div", "目前沒有符合條件的食物").className = "food-meta"; return; }
 
     filtered.forEach(f => {
         const card = document.createElement("div");
@@ -401,7 +504,6 @@ function drawFoods() {
 
         const main = document.createElement("div");
         main.className = "food-main";
-
         const av = document.createElement("span");
         av.className = "avatar-badge";
         av.textContent = f.avatar || "🙂";
@@ -439,43 +541,36 @@ function drawFoods() {
         const actions = document.createElement("div");
         actions.className = "food-actions";
 
-        const minusBtn = document.createElement("button");
-        minusBtn.textContent = "－1";
-        minusBtn.onclick = () => {
-            clearedCount++;
-            localStorage.setItem("fridgeCleared", String(clearedCount));
-            database.less(f.key).catch(showError);
-        };
-        actions.appendChild(minusBtn);
-
-        const isOwner = (f.ownerUid && f.ownerUid === uid) || (!f.ownerUid && f.buyer === userName);
-        if (!isOwner && !f.shareable) {
+        const owner = isFoodOwner(f);
+        if (owner) {
+            const minusBtn = document.createElement("button");
+            minusBtn.textContent = "－1";
+            minusBtn.onclick = () => {
+                clearedCount++;
+                localStorage.setItem("fridgeCleared", String(clearedCount));
+                database.less(f.key).catch(showError);
+            };
+            const editBtn = document.createElement("button");
+            editBtn.textContent = "編輯";
+            editBtn.onclick = () => openFoodEditor(f.key);
+            const delBtn = document.createElement("button");
+            delBtn.textContent = "刪除";
+            delBtn.onclick = () => { if (confirm("確定要刪除這項食物嗎？")) database.remove("foods", f.key).catch(showError); };
+            actions.append(minusBtn, editBtn, delBtn);
+        } else {
             const askBtn = document.createElement("button");
             askBtn.textContent = "我可以吃嗎？";
-            askBtn.onclick = () => {
-                opened = false;
-                switchView();
-                el("editor").reset();
-                el("foodFields").hidden = true;
-                el("messageFields").hidden = false;
-                ["food", "qty", "expiry", "category", "shareable"].forEach(id => el(id).disabled = true);
-                el("message").disabled = false;
-                el("message").value = `嗨 ${f.buyer}，請問冰箱的「${f.name}」我可以吃嗎？`;
-                el("heading").textContent = "詢問室友";
-                el("author").textContent = `${userAvatar} 留言者：` + userName;
-                el("save").textContent = "發布";
-                el("popup").showModal();
+            askBtn.onclick = async () => {
+                if (!isUserOnline(f.ownerUid)) {
+                    return alert(`${f.buyer} 目前不在伺服器上，無法即時跳出詢問彈窗，請改用外門便利貼留言。`);
+                }
+                try {
+                    await database.sendAsk(f.key, f);
+                    alert(`已向 ${f.buyer} 發出詢問，等待對方回覆中。`);
+                } catch (error) { showError(error); }
             };
             actions.appendChild(askBtn);
         }
-
-        const delBtn = document.createElement("button");
-        delBtn.textContent = isOwner ? "刪除" : "清理";
-        delBtn.onclick = () => {
-            const msg = isOwner ? "確定要刪除這項食物嗎？" : `這項食物是「${f.buyer}」的，確定要清理移除嗎？`;
-            if (confirm(msg)) database.remove("foods", f.key).catch(showError);
-        };
-        actions.appendChild(delBtn);
 
         card.append(main, actions);
         list.appendChild(card);

@@ -11,34 +11,21 @@ function preview() {
     const lists = { foods, messages };
     let id = 0;
     database = {
-        async add(type, data) {
-            lists[type][++id] = data;
-            drawFoods();
-            drawNotes();
-        },
-        async remove(type, key) {
-            delete lists[type][key];
-            drawFoods();
-            drawNotes();
-        },
-        async less(key) {
-            if (--foods[key].count === 0) delete foods[key];
-            drawFoods();
-        },
-        async moveNote(key, xPct, yPct) {
-            if (messages[key]) { messages[key].xPct = xPct; messages[key].yPct = yPct; }
-        },
-        async addMagnet(data) {
-            magnets["m_" + (++id)] = data;
-            drawMagnets();
-        },
-        async moveMagnet(key, xPct, yPct) {
-            if (magnets[key]) { magnets[key].xPct = xPct; magnets[key].yPct = yPct; }
-        }
+        async add(type, data) { lists[type]["p_" + (++id)] = data; drawFoods(); drawNotes(); },
+        async updateFood(key, patch) { Object.assign(foods[key], patch); drawFoods(); },
+        async updateNote(key, patch) { Object.assign(messages[key], patch); drawNotes(); },
+        async remove(type, key) { delete lists[type][key]; drawFoods(); drawNotes(); },
+        async less(key) { if (--foods[key].count === 0) delete foods[key]; drawFoods(); },
+        async moveNote(key, xPct, yPct) { Object.assign(messages[key], { xPct, yPct }); },
+        async addMagnet(data) { magnets["m_" + (++id)] = data; drawMagnets(); },
+        async moveMagnet(key, xPct, yPct) { Object.assign(magnets[key], { xPct, yPct }); },
+        async removeMagnet(key) { delete magnets[key]; drawMagnets(); },
+        async sendAsk() { alert("單頁試用模式不支援跨裝置即時詢問。"); },
+        async approveAsk() {},
+        async rejectAsk() {},
+        setPresence() {}
     };
-    drawNotes();
-    drawMagnets();
-    drawFoods();
+    drawNotes(); drawMagnets(); drawFoods();
     el("status").textContent = "單頁試用中 · 重新整理會清空資料";
     el("add").disabled = false;
 }
@@ -46,7 +33,7 @@ function preview() {
 async function connect() {
     const { initializeApp } = await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js");
     const { getAuth, signInAnonymously } = await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js");
-    const { getDatabase, ref, push, remove, update, onValue, runTransaction, serverTimestamp } =
+    const { getDatabase, ref, push, remove, update, set, onValue, onDisconnect, runTransaction, serverTimestamp } =
         await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js");
 
     const app = initializeApp(firebaseConfig);
@@ -54,32 +41,61 @@ async function connect() {
     uid = login.user.uid;
     const db = getDatabase(app);
 
+    const myPresenceRef = ref(db, "presence/" + uid);
+    const setPresence = (name, avatar) => {
+        if (!name) return;
+        set(myPresenceRef, { name: name || "室友", avatar: avatar || "🙂", online: true, lastSeen: Date.now() }).catch(() => {});
+        onDisconnect(myPresenceRef).update({ online: false, lastSeen: Date.now() }).catch(() => {});
+    };
+
     database = {
+        setPresence,
         add(type, data) {
             if (type === "messages") data.time = serverTimestamp();
             return push(ref(db, type), data);
         },
-        remove(type, key) {
-            return remove(ref(db, type + "/" + key));
-        },
+        updateFood(key, patch) { return update(ref(db, "foods/" + key), patch); },
+        updateNote(key, patch) { return update(ref(db, "messages/" + key), patch); },
+        remove(type, key) { return remove(ref(db, type + "/" + key)); },
         less(key) {
-            return runTransaction(ref(db, "foods/" + key), function(food) {
-                if (!food) return null;
+            return runTransaction(ref(db, "foods/" + key), food => {
+                if (!food || food.ownerUid !== uid) return food;
                 if (food.count <= 1) return null;
                 food.count--;
                 return food;
             });
         },
-        moveNote(key, xPct, yPct) {
-            return update(ref(db, "messages/" + key), { xPct, yPct }).catch(() => {});
+        moveNote(key, xPct, yPct) { return update(ref(db, "messages/" + key), { xPct, yPct }).catch(() => {}); },
+        addMagnet(data) { return push(ref(db, "magnets"), data).catch(() => {}); },
+        moveMagnet(key, xPct, yPct) { return update(ref(db, "magnets/" + key), { xPct, yPct }).catch(() => {}); },
+        removeMagnet(key) { return remove(ref(db, "magnets/" + key)).catch(() => {}); },
+        sendAsk(foodKey, food) {
+            return push(ref(db, `requests/${foodKey}`), {
+                foodName: food.name,
+                ownerUid: food.ownerUid,
+                ownerName: food.buyer,
+                requesterUid: uid,
+                requesterName: userName,
+                requesterAvatar: userAvatar,
+                status: "pending",
+                time: serverTimestamp()
+            });
         },
-        addMagnet(data) {
-            return push(ref(db, "magnets"), data).catch(() => {});
+        async approveAsk(foodKey, reqId, req) {
+            await update(ref(db, "foods/" + foodKey), {
+                ownerUid: req.requesterUid,
+                buyer: req.requesterName,
+                avatar: req.requesterAvatar || "🙂"
+            });
+            await update(ref(db, `requests/${foodKey}/${reqId}`), { status: "approved" });
         },
-        moveMagnet(key, xPct, yPct) {
-            return update(ref(db, "magnets/" + key), { xPct, yPct }).catch(() => {});
+        rejectAsk(foodKey, reqId) {
+            return update(ref(db, `requests/${foodKey}/${reqId}`), { status: "rejected" });
         }
     };
+
+    if (userName) setPresence(userName, userAvatar);
+    setInterval(() => { if (userName) setPresence(userName, userAvatar); }, 20000);
 
     let online = false, loadedFoods = false, loadedNotes = false;
     function ready() {
@@ -89,12 +105,14 @@ async function connect() {
         el("status").textContent = readyToUse ? "已連線 · 即時同步中" : "等待 Firebase 連線與資料載入…";
     }
 
-    onValue(ref(db, ".info/connected"), snap => { online = snap.val() === true; ready(); });
-    onValue(ref(db, "foods"), snap => { foods = snap.val() || {}; drawFoods(); loadedFoods = true; ready(); }, failed);
+    onValue(ref(db, ".info/connected"), snap => { online = snap.val() === true; if (online && userName) setPresence(userName, userAvatar); ready(); });
+    onValue(ref(db, "foods"), snap => { foods = snap.val() || {}; drawFoods(); handleRequestsUpdate(); loadedFoods = true; ready(); }, failed);
     onValue(ref(db, "messages"), snap => { messages = snap.val() || {}; drawNotes(); loadedNotes = true; ready(); }, failed);
+    onValue(ref(db, "presence"), snap => { presence = snap.val() || {}; drawFoods(); }, () => {});
+    onValue(ref(db, "requests"), snap => { requests = snap.val() || {}; handleRequestsUpdate(); }, () => {});
     onValue(ref(db, "magnets"), snap => {
         const val = snap.val();
-        if (val && Object.keys(val).length) {
+        if (val) {
             magnets = val;
             localStorage.setItem("fridgeMagnets", JSON.stringify(magnets));
             drawMagnets();
